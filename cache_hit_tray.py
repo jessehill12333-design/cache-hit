@@ -17,7 +17,7 @@ APP_TITLE = "Opencode Go Cache Hit"
 
 GREEN = "#146428"
 YELLOW = "#9a6700"
-RED = "#e02b2b"
+RED = "#8b0000"
 GREY = "#4b5563"
 
 

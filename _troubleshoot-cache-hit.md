@@ -46,7 +46,7 @@ below the Weekly section.
 
 **Status:** FIXED 2026-07-25
 
-**Shortcut:** `/tumble-storage/tumble-shortcut/system/cache-hit.desktop`
+**Shortcut:** `/OS-keep/tumble-shortcut/system/cache-hit.desktop`
 
 **Symptom:** The tooltip showed only the current session and did not show the
 cache statistics for the two sessions immediately before it.

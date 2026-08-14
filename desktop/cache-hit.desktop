@@ -2,8 +2,8 @@
 Type=Application
 Name=Opencode Go Cache Hit
 Comment=Monitor Opencode Go cache hit/miss rates in the system tray
-Exec=/tumble-storage/tumble-script/cache-hit/run.sh
-Path=/tumble-storage/tumble-script/cache-hit
+Exec=/OS-keep/tumble-script/cache-hit/run.sh
+Path=/OS-keep/tumble-script/cache-hit
 Terminal=false
 Categories=System;Monitor;
 StartupNotify=false
