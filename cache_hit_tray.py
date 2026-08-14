@@ -11,6 +11,87 @@ from pathlib import Path
 from PySide6 import QtCore, QtGui, QtSvg, QtWidgets
 
 
+class TrayTooltipPopup(QtWidgets.QFrame):
+    """Persistent, readable copy of the tray tooltip for left-click."""
+
+    def __init__(self, app):
+        flags = (
+            QtCore.Qt.WindowType.Tool
+            | QtCore.Qt.WindowType.FramelessWindowHint
+            | QtCore.Qt.WindowType.WindowStaysOnTopHint
+        )
+        super().__init__(None, flags)
+        self.app = app
+        self.setObjectName("TrayTooltipPopup")
+        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_DeleteOnClose, False)
+        self.setFocusPolicy(QtCore.Qt.FocusPolicy.StrongFocus)
+        self.setStyleSheet(
+            "#TrayTooltipPopup { background: palette(base); "
+            "border: 1px solid palette(mid); border-radius: 5px; }"
+        )
+
+        self.text = QtWidgets.QPlainTextEdit(self)
+        self.text.setReadOnly(True)
+        self.text.setLineWrapMode(QtWidgets.QPlainTextEdit.LineWrapMode.NoWrap)
+        self.text.setFrameStyle(QtWidgets.QFrame.Shape.NoFrame)
+        self.text.setStyleSheet("QPlainTextEdit { background: transparent; padding: 8px; }")
+        self.text.setFont(QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.SystemFont.FixedFont))
+        layout = QtWidgets.QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.text)
+
+    def show_text(self, text, anchor):
+        screen = QtGui.QGuiApplication.screenAt(anchor) or QtGui.QGuiApplication.primaryScreen()
+        available = screen.availableGeometry()
+        font_metrics = QtGui.QFontMetrics(self.text.font())
+        lines = text.splitlines() or [""]
+        content_width = max(font_metrics.horizontalAdvance(line) for line in lines) + 28
+        content_height = font_metrics.lineSpacing() * len(lines) + 24
+        max_width = max(160, available.width() - 24)
+        max_height = max(80, available.height() - 24)
+        width = min(max(280, content_width), max_width)
+        height = min(max(80, content_height), max_height)
+        self.text.setFixedSize(width, height)
+        self.text.setPlainText(text)
+        self.adjustSize()
+
+        x = anchor.x() - self.width() // 2
+        above_y = anchor.y() - self.height() - 10
+        y = above_y if above_y >= available.top() else anchor.y() + 12
+        x = max(available.left(), min(x, available.right() - self.width() + 1))
+        y = max(available.top(), min(y, available.bottom() - self.height() + 1))
+        self.move(x, y)
+        self.app.removeEventFilter(self)
+        self.app.installEventFilter(self)
+        self.show()
+        self.raise_()
+        self.activateWindow()
+        self.text.setFocus(QtCore.Qt.FocusReason.OtherFocusReason)
+
+    def hide_popup(self):
+        self.app.removeEventFilter(self)
+        self.hide()
+
+    def eventFilter(self, watched, event):
+        if self.isVisible():
+            if event.type() == QtCore.QEvent.Type.KeyPress and event.key() == QtCore.Qt.Key.Key_Escape:
+                self.hide_popup()
+                return True
+            if event.type() == QtCore.QEvent.Type.MouseButtonPress:
+                if not self.geometry().contains(QtGui.QCursor.pos()):
+                    self.hide_popup()
+            elif event.type() in (
+                QtCore.QEvent.Type.ApplicationDeactivate,
+                QtCore.QEvent.Type.WindowDeactivate,
+            ):
+                self.hide_popup()
+        return super().eventFilter(watched, event)
+
+    def closeEvent(self, event):
+        self.app.removeEventFilter(self)
+        super().closeEvent(event)
+
+
 OPENCODE_DB = Path.home() / ".local/share/opencode/opencode.db"
 REFRESH_INTERVAL = 30
 APP_TITLE = "Opencode Go Cache Hit"
@@ -212,7 +293,9 @@ class CacheHitTray(QtCore.QObject):
 
         self.tray = QtWidgets.QSystemTrayIcon(app)
         self.tray.setIcon(get_icon("grey"))
-        self.tray.setToolTip(f"{APP_TITLE}\nLoading cache statistics…")
+        self.tooltip_text = f"{APP_TITLE}\nLoading cache statistics…"
+        self.tray.setToolTip(self.tooltip_text)
+        self.tooltip_popup = TrayTooltipPopup(app)
 
         self.menu = QtWidgets.QMenu()
         self.status_action = self.menu.addAction("Loading cache statistics…")
@@ -288,7 +371,8 @@ class CacheHitTray(QtCore.QObject):
         self.refresh_in_flight = False
         summary = update["summary"]
         self.tray.setIcon(get_icon(update["icon"]))
-        self.tray.setToolTip(summary)
+        self.tooltip_text = summary
+        self.tray.setToolTip(self.tooltip_text)
         self.status_action.setText(summary.split("\n", 2)[0:2][-1])
 
     def restart(self):
@@ -299,14 +383,8 @@ class CacheHitTray(QtCore.QObject):
         subprocess.Popen([str(script), "run"], start_new_session=True)
 
     def _on_activated(self, reason):
-        # KDE/Wayland owns the native right-click context menu. A manually
-        # popped QMenu on Wayland has no transient input parent and can flash
-        # or fail to grab input. Keep the left-click convenience on X11 only.
-        if (
-            reason == QtWidgets.QSystemTrayIcon.ActivationReason.Trigger
-            and QtGui.QGuiApplication.platformName() != "wayland"
-        ):
-            self.tray.contextMenu().popup(QtGui.QCursor.pos())
+        if reason == QtWidgets.QSystemTrayIcon.ActivationReason.Trigger:
+            self.tooltip_popup.show_text(self.tooltip_text, QtGui.QCursor.pos())
 
 
 def main():
