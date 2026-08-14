@@ -40,24 +40,37 @@ class TrayTooltipPopup(QtWidgets.QFrame):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.text)
 
-    def show_text(self, text, anchor):
+    def show_text(self, text, tray_geometry):
+        if tray_geometry.isValid() and not tray_geometry.isEmpty():
+            anchor = tray_geometry.center()
+        else:
+            # Qt may not expose the tray rectangle briefly while Plasma is starting.
+            anchor = QtGui.QCursor.pos()
         screen = QtGui.QGuiApplication.screenAt(anchor) or QtGui.QGuiApplication.primaryScreen()
         available = screen.availableGeometry()
         font_metrics = QtGui.QFontMetrics(self.text.font())
-        lines = text.splitlines() or [""]
+        lines = text.split("\n") or [""]
         content_width = max(font_metrics.horizontalAdvance(line) for line in lines) + 28
-        content_height = font_metrics.lineSpacing() * len(lines) + 24
         max_width = max(160, available.width() - 24)
         max_height = max(80, available.height() - 24)
         width = min(max(280, content_width), max_width)
-        height = min(max(80, content_height), max_height)
-        self.text.setFixedSize(width, height)
         self.text.setPlainText(text)
+        self.text.document().adjustSize()
+        document_height = self.text.document().documentLayout().documentSize().height()
+        content_height = max(
+            font_metrics.lineSpacing() * self.text.blockCount(), document_height
+        )
+        height = min(max(80, int(content_height) + 32), max_height)
+        self.text.setFixedSize(width, height)
         self.adjustSize()
 
         x = anchor.x() - self.width() // 2
-        above_y = anchor.y() - self.height() - 10
-        y = above_y if above_y >= available.top() else anchor.y() + 12
+        above_y = tray_geometry.top() - self.height() - 8
+        below_y = tray_geometry.bottom() + 9
+        if not tray_geometry.isValid() or tray_geometry.isEmpty():
+            above_y = anchor.y() - self.height() - 10
+            below_y = anchor.y() + 12
+        y = above_y if above_y >= available.top() else below_y
         x = max(available.left(), min(x, available.right() - self.width() + 1))
         y = max(available.top(), min(y, available.bottom() - self.height() + 1))
         self.move(x, y)
@@ -384,7 +397,7 @@ class CacheHitTray(QtCore.QObject):
 
     def _on_activated(self, reason):
         if reason == QtWidgets.QSystemTrayIcon.ActivationReason.Trigger:
-            self.tooltip_popup.show_text(self.tooltip_text, QtGui.QCursor.pos())
+            self.tooltip_popup.show_text(self.tooltip_text, self.tray.geometry())
 
 
 def main():
