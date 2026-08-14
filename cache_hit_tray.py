@@ -11,6 +11,29 @@ from pathlib import Path
 from PySide6 import QtCore, QtGui, QtSvg, QtWidgets
 
 
+def _tray_anchor(tray_geometry):
+    if tray_geometry.isValid() and not tray_geometry.isEmpty():
+        return tray_geometry.center()
+    try:
+        result = subprocess.run(
+            ["xdotool", "getmouselocation", "--shell"],
+            capture_output=True,
+            text=True,
+            timeout=1,
+            check=False,
+        )
+        coordinates = {}
+        for line in result.stdout.splitlines():
+            key, separator, value = line.partition("=")
+            if separator and key in {"X", "Y"}:
+                coordinates[key] = int(value)
+        if "X" in coordinates and "Y" in coordinates:
+            return QtCore.QPoint(coordinates["X"], coordinates["Y"])
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return QtGui.QCursor.pos()
+
+
 class TrayTooltipPopup(QtWidgets.QFrame):
     """Persistent, readable copy of the tray tooltip for left-click."""
 
@@ -308,8 +331,6 @@ class CacheHitTray(QtCore.QObject):
         self.tray.setIcon(get_icon("grey"))
         self.tooltip_text = f"{APP_TITLE}\nLoading cache statistics…"
         self.tray.setToolTip(self.tooltip_text)
-        self.tooltip_popup = TrayTooltipPopup(app)
-
         self.menu = QtWidgets.QMenu()
         self.status_action = self.menu.addAction("Loading cache statistics…")
         self.status_action.setEnabled(False)
@@ -397,7 +418,7 @@ class CacheHitTray(QtCore.QObject):
 
     def _on_activated(self, reason):
         if reason == QtWidgets.QSystemTrayIcon.ActivationReason.Trigger:
-            self.tooltip_popup.show_text(self.tooltip_text, self.tray.geometry())
+            QtWidgets.QToolTip.showText(_tray_anchor(self.tray.geometry()), self.tooltip_text)
 
 
 def main():
