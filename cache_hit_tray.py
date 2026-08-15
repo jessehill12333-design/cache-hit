@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """KDE-friendly tray indicator for Opencode Go cache hit/miss rates."""
 
+import json
+import os
 import re
 import sqlite3
 import subprocess
@@ -8,12 +10,63 @@ import sys
 import threading
 from pathlib import Path
 
+os.environ["QT_QPA_PLATFORM"] = "xcb"
+
 from PySide6 import QtCore, QtGui, QtSvg, QtWidgets
 
 
-def _tray_anchor(tray_geometry):
-    if tray_geometry.isValid() and not tray_geometry.isEmpty():
-        return tray_geometry.center()
+PLASMA_TRAY_GEOMETRY_SCRIPT = """
+var out = [];
+var ps = panels();
+for (var i = 0; i < ps.length; ++i) {
+    var p = ps[i];
+    var sg = screenGeometry(p.screen);
+    var ws = p.widgets();
+    for (var j = 0; j < ws.length; ++j) {
+        var w = ws[j];
+        if (w.type === "org.kde.plasma.systemtray") {
+            out.push({
+                x: sg.x + w.geometry.x,
+                y: sg.y + sg.height - p.height + w.geometry.y,
+                width: w.geometry.width,
+                height: w.geometry.height
+            });
+        }
+    }
+}
+print(JSON.stringify(out));
+"""
+
+
+def _plasma_tray_rects():
+    try:
+        result = subprocess.run(
+            [
+                "qdbus6",
+                "org.kde.plasmashell",
+                "/PlasmaShell",
+                "org.kde.PlasmaShell.evaluateScript",
+                PLASMA_TRAY_GEOMETRY_SCRIPT,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=1,
+            check=False,
+        )
+        return [
+            QtCore.QRect(
+                int(item["x"]),
+                int(item["y"]),
+                int(item["width"]),
+                int(item["height"]),
+            )
+            for item in json.loads(result.stdout.strip())
+        ]
+    except (OSError, TypeError, ValueError, json.JSONDecodeError, subprocess.SubprocessError):
+        return []
+
+
+def _xwayland_pointer():
     try:
         result = subprocess.run(
             ["xdotool", "getmouselocation", "--shell"],
@@ -30,12 +83,47 @@ def _tray_anchor(tray_geometry):
         if "X" in coordinates and "Y" in coordinates:
             return QtCore.QPoint(coordinates["X"], coordinates["Y"])
     except (OSError, ValueError, subprocess.SubprocessError):
-        pass
+        return None
+
+
+def _active_window_id():
+    try:
+        result = subprocess.run(
+            ["xdotool", "getactivewindow"],
+            capture_output=True,
+            text=True,
+            timeout=1,
+            check=False,
+        )
+        return int(result.stdout.strip())
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def _tray_anchor(tray_geometry):
+    pointer = _xwayland_pointer()
+    rects = _plasma_tray_rects()
+    if pointer is not None:
+        for rect in rects:
+            if rect.contains(pointer):
+                return pointer
+        screen = QtGui.QGuiApplication.screenAt(pointer)
+        if screen:
+            screen_rects = [rect for rect in rects if screen.geometry().intersects(rect)]
+            if screen_rects:
+                return min(
+                    screen_rects,
+                    key=lambda rect: abs(rect.center().x() - pointer.x()),
+                ).center()
+    if rects:
+        return rects[0].center()
+    if tray_geometry.isValid() and not tray_geometry.isEmpty():
+        return tray_geometry.center()
     return QtGui.QCursor.pos()
 
 
-class TrayTooltipPopup(QtWidgets.QFrame):
-    """Persistent, readable copy of the tray tooltip for left-click."""
+class TrayTooltipPopup(QtWidgets.QLabel):
+    """Tooltip-styled detail window for left-click."""
 
     def __init__(self, app):
         flags = (
@@ -45,68 +133,78 @@ class TrayTooltipPopup(QtWidgets.QFrame):
         )
         super().__init__(None, flags)
         self.app = app
-        self.setObjectName("TrayTooltipPopup")
-        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_DeleteOnClose, False)
+        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.setFocusPolicy(QtCore.Qt.FocusPolicy.StrongFocus)
+        self.setTextFormat(QtCore.Qt.TextFormat.PlainText)
+        font = QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.SystemFont.FixedFont)
+        font.setPointSizeF(font.pointSizeF() * 1.3)
+        self.setFont(font)
+        self.setMargin(8)
+        self.setWordWrap(False)
         self.setStyleSheet(
-            "#TrayTooltipPopup { background: palette(base); "
-            "border: 1px solid palette(mid); border-radius: 5px; }"
+            "QLabel { color: palette(toolTipText); "
+            "background: palette(toolTipBase); border: 1px solid palette(mid); "
+            "border-radius: 4px; padding: 4px; }"
         )
+        self.dismiss_timer = QtCore.QTimer(self)
+        self.dismiss_timer.setInterval(100)
+        self.dismiss_timer.setSingleShot(True)
+        self.dismiss_timer.timeout.connect(self._dismiss_if_inactive)
+        self._active_window_before_show = None
 
-        self.text = QtWidgets.QPlainTextEdit(self)
-        self.text.setReadOnly(True)
-        self.text.setLineWrapMode(QtWidgets.QPlainTextEdit.LineWrapMode.NoWrap)
-        self.text.setFrameStyle(QtWidgets.QFrame.Shape.NoFrame)
-        self.text.setStyleSheet("QPlainTextEdit { background: transparent; padding: 8px; }")
-        self.text.setFont(QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.SystemFont.FixedFont))
-        layout = QtWidgets.QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(self.text)
-
-    def show_text(self, text, tray_geometry):
-        if tray_geometry.isValid() and not tray_geometry.isEmpty():
-            anchor = tray_geometry.center()
-        else:
-            # Qt may not expose the tray rectangle briefly while Plasma is starting.
-            anchor = QtGui.QCursor.pos()
+    def show_text(self, text, anchor):
         screen = QtGui.QGuiApplication.screenAt(anchor) or QtGui.QGuiApplication.primaryScreen()
         available = screen.availableGeometry()
-        font_metrics = QtGui.QFontMetrics(self.text.font())
-        lines = text.split("\n") or [""]
-        content_width = max(font_metrics.horizontalAdvance(line) for line in lines) + 28
         max_width = max(160, available.width() - 24)
         max_height = max(80, available.height() - 24)
-        width = min(max(280, content_width), max_width)
-        self.text.setPlainText(text)
-        self.text.document().adjustSize()
-        document_height = self.text.document().documentLayout().documentSize().height()
-        content_height = max(
-            font_metrics.lineSpacing() * self.text.blockCount(), document_height
-        )
-        height = min(max(80, int(content_height) + 32), max_height)
-        self.text.setFixedSize(width, height)
-        self.adjustSize()
 
+        self.setMinimumSize(0, 0)
+        self.setMaximumSize(QtCore.QSize(16777215, 16777215))
+        self.setWordWrap(False)
+        self.setText(text)
+        self.adjustSize()
+        if self.width() > max_width:
+            self.setWordWrap(True)
+            self.setFixedWidth(max_width)
+            self.adjustSize()
+        if self.height() > max_height:
+            self.setFixedHeight(max_height)
+
+        self._active_window_before_show = _active_window_id()
         x = anchor.x() - self.width() // 2
-        above_y = tray_geometry.top() - self.height() - 8
-        below_y = tray_geometry.bottom() + 9
-        if not tray_geometry.isValid() or tray_geometry.isEmpty():
-            above_y = anchor.y() - self.height() - 10
-            below_y = anchor.y() + 12
+        above_y = anchor.y() - self.height() - 8
+        below_y = anchor.y() + 10
         y = above_y if above_y >= available.top() else below_y
         x = max(available.left(), min(x, available.right() - self.width() + 1))
         y = max(available.top(), min(y, available.bottom() - self.height() + 1))
         self.move(x, y)
-        self.app.removeEventFilter(self)
-        self.app.installEventFilter(self)
         self.show()
+        self.move(x, y)
         self.raise_()
         self.activateWindow()
-        self.text.setFocus(QtCore.Qt.FocusReason.OtherFocusReason)
+        self.setFocus(QtCore.Qt.FocusReason.OtherFocusReason)
+        self.app.removeEventFilter(self)
+        self.app.installEventFilter(self)
+        self.dismiss_timer.start(500)
 
     def hide_popup(self):
+        self.dismiss_timer.stop()
         self.app.removeEventFilter(self)
         self.hide()
+
+    def _dismiss_if_inactive(self):
+        if not self.isVisible():
+            return
+        active_window = _active_window_id()
+        popup_window = int(self.winId()) if self.winId() else None
+        if (
+            active_window is not None
+            and self._active_window_before_show is not None
+            and active_window not in {self._active_window_before_show, popup_window}
+        ):
+            self.hide_popup()
+        elif self.isVisible():
+            self.dismiss_timer.start()
 
     def eventFilter(self, watched, event):
         if self.isVisible():
@@ -114,8 +212,7 @@ class TrayTooltipPopup(QtWidgets.QFrame):
                 self.hide_popup()
                 return True
             if event.type() == QtCore.QEvent.Type.MouseButtonPress:
-                if not self.geometry().contains(QtGui.QCursor.pos()):
-                    self.hide_popup()
+                self.hide_popup()
             elif event.type() in (
                 QtCore.QEvent.Type.ApplicationDeactivate,
                 QtCore.QEvent.Type.WindowDeactivate,
@@ -330,7 +427,8 @@ class CacheHitTray(QtCore.QObject):
         self.tray = QtWidgets.QSystemTrayIcon(app)
         self.tray.setIcon(get_icon("grey"))
         self.tooltip_text = f"{APP_TITLE}\nLoading cache statistics…"
-        self.tray.setToolTip(self.tooltip_text)
+        self.tray.setToolTip("")
+        self.tooltip_popup = TrayTooltipPopup(app)
         self.menu = QtWidgets.QMenu()
         self.status_action = self.menu.addAction("Loading cache statistics…")
         self.status_action.setEnabled(False)
@@ -406,7 +504,7 @@ class CacheHitTray(QtCore.QObject):
         summary = update["summary"]
         self.tray.setIcon(get_icon(update["icon"]))
         self.tooltip_text = summary
-        self.tray.setToolTip(self.tooltip_text)
+        self.tray.setToolTip("")
         self.status_action.setText(summary.split("\n", 2)[0:2][-1])
 
     def restart(self):
@@ -418,7 +516,9 @@ class CacheHitTray(QtCore.QObject):
 
     def _on_activated(self, reason):
         if reason == QtWidgets.QSystemTrayIcon.ActivationReason.Trigger:
-            QtWidgets.QToolTip.showText(_tray_anchor(self.tray.geometry()), self.tooltip_text)
+            self.tooltip_popup.show_text(
+                self.tooltip_text, _tray_anchor(self.tray.geometry())
+            )
 
 
 def main():
