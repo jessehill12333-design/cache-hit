@@ -101,22 +101,19 @@ def _active_window_id():
 
 
 def _tray_anchor(tray_geometry):
-    pointer = _xwayland_pointer()
     rects = _plasma_tray_rects()
-    if pointer is not None:
-        for rect in rects:
-            if rect.contains(pointer):
-                return pointer
-        screen = QtGui.QGuiApplication.screenAt(pointer)
-        if screen:
-            screen_rects = [rect for rect in rects if screen.geometry().intersects(rect)]
-            if screen_rects:
-                return min(
-                    screen_rects,
-                    key=lambda rect: abs(rect.center().x() - pointer.x()),
-                ).center()
+    primary_screen = QtGui.QGuiApplication.primaryScreen()
+    if primary_screen:
+        primary_rects = [
+            rect for rect in rects if primary_screen.geometry().intersects(rect)
+        ]
+        if primary_rects:
+            return max(primary_rects, key=lambda rect: rect.center().x()).center()
     if rects:
-        return rects[0].center()
+        return max(rects, key=lambda rect: rect.center().x()).center()
+    if primary_screen:
+        geometry = primary_screen.geometry()
+        return QtCore.QPoint(geometry.center().x(), geometry.bottom() - 24)
     if tray_geometry.isValid() and not tray_geometry.isEmpty():
         return tray_geometry.center()
     return QtGui.QCursor.pos()
