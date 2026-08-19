@@ -233,12 +233,13 @@ GREY = "#4b5563"
 
 
 def make_icon_svg(text, bg_color):
-    """Return a small, readable badge for Plasma's tray area."""
+    """Return a badge matching the shared tray-icon geometry."""
+    font_size = 15 if len(text) <= 2 else 12
     return (
         '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">'
-        f'<rect x="2" y="2" width="28" height="28" rx="5" fill="{bg_color}" stroke="#000" stroke-width="2"/>'
-        f'<text x="16" y="21" text-anchor="middle" font-family="sans-serif" '
-        f'font-size="11" font-weight="900" fill="#fff">{text}</text>'
+        f'<rect x="2" y="2" width="28" height="28" rx="4" fill="{bg_color}" stroke="#ffffff" stroke-width="2"/>'
+        f'<text x="16" y="22" text-anchor="middle" font-family="sans-serif" '
+        f'font-size="{font_size}" font-weight="bold" fill="#ffffff">{text}</text>'
         "</svg>"
     )
 
