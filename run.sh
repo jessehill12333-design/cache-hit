@@ -5,29 +5,29 @@ source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)/_code/_mainten
 set -euo pipefail
 
 REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-SCRIPT="$REPO_ROOT/cache_hit_tray.py"
+SCRIPT="$REPO_ROOT/opencode_go_cost_tray.py"
 APP_DIR="$HOME/.local/share/applications"
 AUTOSTART_DIR="$HOME/.config/autostart"
-APP_DESKTOP="$APP_DIR/cache-hit.desktop"
-AUTOSTART_DESKTOP="$AUTOSTART_DIR/cache-hit.desktop"
-SERVICE='app-cache\x2dhit@autostart.service'
+APP_DESKTOP="$APP_DIR/opencode-go-cost.desktop"
+AUTOSTART_DESKTOP="$AUTOSTART_DIR/opencode-go-cost.desktop"
+SERVICE='app-opencode\x2dgo\x2dcost@autostart.service'
 
 usage() {
     cat <<'EOF'
 Usage: ./run.sh COMMAND
 
 Commands:
-  start     Start the cache-hit tray service
-  stop      Stop the cache-hit tray service
-  restart   Restart the cache-hit tray service
-  status    Show the cache-hit tray service state
+  start     Start the opencode-go-cost tray service
+  stop      Stop the opencode-go-cost tray service
+  restart   Restart the opencode-go-cost tray service
+  status    Show the opencode-go-cost tray service state
   run       Run the tray in the foreground (Ctrl-C to quit)
   install   Install the user launcher and autostart
   help      Show this help
 
-The tray monitors opencode cache hit/miss rates using opencode stats and
-the opencode SQLite database. It shows current session data and weekly
-averages in the system tray tooltip.
+The tray monitors opencode usage cost and cache hit/miss rates using opencode
+stats and the opencode SQLite database. It shows current session data and
+weekly and monthly averages in the system tray tooltip.
 EOF
 }
 
@@ -45,14 +45,14 @@ install_launcher() {
     cat > "$APP_DESKTOP" <<EOF
 [Desktop Entry]
 Type=Application
-Name=Opencode Go Cache Hit
-Comment=Monitor Opencode Go cache hit/miss rates in the system tray
+Name=Opencode Go Cost
+Comment=Monitor Opencode Go usage cost and cache hit/miss rates in the system tray
 Exec=$SCRIPT
 Path=$REPO_ROOT
 Terminal=false
 Categories=Utility;Monitor;System;
 StartupNotify=false
-StartupWMClass=cache-hit
+StartupWMClass=opencode-go-cost
 X-KDE-Trusted=true
 EOF
     cp "$APP_DESKTOP" "$AUTOSTART_DESKTOP"
@@ -68,12 +68,12 @@ start_tray() {
         echo "Starting tray in foreground (systemd user service not available)..."
         exec python3 "$SCRIPT"
     }
-    echo "Cache hit tray started."
+    echo "Opencode Go Cost tray started."
 }
 
 stop_tray() {
     systemctl --user stop "$SERVICE" 2>/dev/null || true
-    echo "Cache hit tray stopped."
+    echo "Opencode Go Cost tray stopped."
 }
 
 restart_tray() {

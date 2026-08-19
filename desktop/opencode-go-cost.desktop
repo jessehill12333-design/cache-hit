@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Opencode Go Cost
+Comment=Monitor Opencode Go usage cost and cache hit/miss rates in the system tray
+Exec=/OS-keep/tumble-script/opencode-go-cost/run.sh
+Path=/OS-keep/tumble-script/opencode-go-cost
+Terminal=false
+Categories=System;Monitor;
+StartupNotify=false
+StartupWMClass=opencode-go-cost
+X-KDE-Trusted=true

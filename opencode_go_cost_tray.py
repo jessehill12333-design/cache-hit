@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""KDE-friendly tray indicator for Opencode Go cache hit/miss rates."""
+"""KDE-friendly tray indicator for Opencode Go usage cost and cache hit/miss rates."""
 
 import json
 import os
@@ -224,7 +224,7 @@ class TrayTooltipPopup(QtWidgets.QLabel):
 
 OPENCODE_DB = Path.home() / ".local/share/opencode/opencode.db"
 REFRESH_INTERVAL = 30
-APP_TITLE = "Opencode Go Cache Hit"
+APP_TITLE = "Opencode Go Cost"
 
 GREEN = "#146428"
 YELLOW = "#9a6700"
@@ -413,7 +413,7 @@ def build_summary(sessions, weekly, monthly):
     )
 
 
-class CacheHitTray(QtCore.QObject):
+class OpencodeGoCostTray(QtCore.QObject):
     update_ready = QtCore.Signal(object)
 
     def __init__(self, app):
@@ -520,12 +520,12 @@ class CacheHitTray(QtCore.QObject):
 
 def main():
     app = QtWidgets.QApplication(sys.argv)
-    app.setApplicationName("cache-hit")
+    app.setApplicationName("opencode-go-cost")
     app.setQuitOnLastWindowClosed(False)
     if not QtWidgets.QSystemTrayIcon.isSystemTrayAvailable():
         print("System tray is not available in this session.", file=sys.stderr)
         return 1
-    app.cache_hit_tray = CacheHitTray(app)
+    app.opencode_go_cost_tray = OpencodeGoCostTray(app)
     return app.exec()
 
 

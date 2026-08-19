@@ -1,4 +1,4 @@
-# cache-hit — troubleshooting log
+# opencode-go-cost — troubleshooting log
 
 This file contains the troubleshooting history formerly embedded in the repository README.
 
@@ -20,8 +20,8 @@ protocol.
 cache summary through `setToolTip()`, and removed the X11 backend override from
 the launcher. Plasma now owns the tray item and its hover presentation.
 
-**Verify:** Run `python3 -m py_compile cache_hit_tray.py`, validate both desktop
-files, restart the launcher, confirm one `cache_hit_tray.py` process, and verify
+**Verify:** Run `python3 -m py_compile opencode_go_cost_tray.py`, validate both desktop
+files, restart the launcher, confirm one `opencode_go_cost_tray.py` process, and verify
 the registered `StatusNotifierItem` exposes the current cache summary.
 
 ### High-contrast yellow tray badge
@@ -46,7 +46,7 @@ below the Weekly section.
 
 **Status:** FIXED 2026-07-25
 
-**Shortcut:** `/OS-keep/tumble-shortcut/system/cache-hit.desktop`
+**Shortcut:** `/OS-keep/tumble-shortcut/system/opencode-go-cost.desktop`
 
 **Symptom:** The tooltip showed only the current session and did not show the
 cache statistics for the two sessions immediately before it.
@@ -58,5 +58,5 @@ renders them as **Current session**, **Prior session**, and **Second prior
 session**, each with cache hit/miss, read/write, input/output, and cost data.
 
 **Verify:** Confirm the live `StatusNotifierItem` tooltip contains all three
-session labels, run `python3 -m py_compile cache_hit_tray.py`, and run
+session labels, run `python3 -m py_compile opencode_go_cost_tray.py`, and run
 `./validate-all.sh` from the Tumble Scripts root.

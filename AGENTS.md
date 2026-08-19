@@ -1,13 +1,13 @@
-# cache-hit Tray Agent Rules
+# opencode-go-cost Tray Agent Rules
 
 ## Purpose
-System-tray indicator that displays opencode cache hit/miss percentages and token counts for the current session and weekly averages.
+System-tray indicator that displays opencode usage cost plus cache hit/miss percentages and token counts for the current and prior sessions, weekly averages, and monthly averages.
 
 ## Key Files
 - `run.sh` — stable entry point; manages start/stop/restart of the tray service
-- `cache_hit_tray.py` — the Qt 6 system tray application
-- `desktop/cache-hit.desktop` — desktop launcher (Terminal=false)
-- `~/.config/autostart/cache-hit.desktop` — autostart symlink
+- `opencode_go_cost_tray.py` — the Qt 6 system tray application
+- `desktop/opencode-go-cost.desktop` — desktop launcher (Terminal=false)
+- `~/.config/autostart/opencode-go-cost.desktop` — autostart symlink
 
 ## Data Sources
 - Weekly stats: parses `opencode stats --days 7` CLI output
